@@ -9,6 +9,7 @@
 #include <QMessageBox>
 #include <QFont>
 #include <QStyle>
+#include <QClipboard>
 
 #ifdef Q_OS_WIN
 #include <windows.h>
@@ -77,8 +78,20 @@ void InjectionWidget::setupUI()
     m_searchBtn->setMinimumHeight(32);
     m_searchBtn->setFixedWidth(90);
 
+    m_copyBtn = new QPushButton(QStringLiteral("复制"));
+    m_copyBtn->setObjectName("copyBtn");
+    m_copyBtn->setMinimumHeight(32);
+    m_copyBtn->setFixedWidth(90);
+
+    m_copyPidBtn = new QPushButton(QStringLiteral("复制PID"));
+    m_copyPidBtn->setObjectName("copyPidBtn");
+    m_copyPidBtn->setMinimumHeight(32);
+    m_copyPidBtn->setFixedWidth(90);
+
     searchLayout->addWidget(m_processNameEdit);
     searchLayout->addWidget(m_searchBtn);
+    searchLayout->addWidget(m_copyBtn);
+    searchLayout->addWidget(m_copyPidBtn);
     processLayout->addLayout(searchLayout);
 
     // 进程结果表
@@ -125,6 +138,8 @@ void InjectionWidget::setupUI()
     // -------- 信号连接 --------
     connect(m_browseBtn,  &QPushButton::clicked, this, &InjectionWidget::onBrowseFile);
     connect(m_searchBtn,  &QPushButton::clicked, this, &InjectionWidget::onSearchProcess);
+    connect(m_copyBtn,    &QPushButton::clicked, this, &InjectionWidget::onCopyProcessInfo);
+    connect(m_copyPidBtn, &QPushButton::clicked, this, &InjectionWidget::onCopyPid);
     connect(m_injectBtn,  &QPushButton::clicked, this, &InjectionWidget::onInject);
     connect(m_unloadBtn,  &QPushButton::clicked, this, &InjectionWidget::onUnload);
 
@@ -279,6 +294,42 @@ void InjectionWidget::onSearchProcess()
     }
 }
 
+// ======================== 复制进程信息 ========================
+void InjectionWidget::onCopyProcessInfo()
+{
+    int currentRow = m_processTable->currentRow();
+    if (currentRow < 0) {
+        QMessageBox::warning(this, QStringLiteral("提示"), QStringLiteral("请先选择一个进程！"));
+        return;
+    }
+
+    QString pid = m_processTable->item(currentRow, 0)->text();
+    QString procName = m_processTable->item(currentRow, 1)->text();
+    QString text = QStringLiteral("进程名称: %1\n进程ID: %2").arg(procName).arg(pid);
+
+    QClipboard *clipboard = QApplication::clipboard();
+    clipboard->setText(text);
+
+    m_statusLabel->setText(QStringLiteral("已复制: %1 (PID: %2)").arg(procName).arg(pid));
+}
+
+// ======================== 复制PID ========================
+void InjectionWidget::onCopyPid()
+{
+    int currentRow = m_processTable->currentRow();
+    if (currentRow < 0) {
+        QMessageBox::warning(this, QStringLiteral("提示"), QStringLiteral("请先选择一个进程！"));
+        return;
+    }
+
+    QString pid = m_processTable->item(currentRow, 0)->text();
+
+    QClipboard *clipboard = QApplication::clipboard();
+    clipboard->setText(pid);
+
+    m_statusLabel->setText(QStringLiteral("已复制PID: %1").arg(pid));
+}
+
 // ======================== 查找进程（跨平台） ========================
 void InjectionWidget::findProcessByName(const QString &name)
 {
@@ -298,9 +349,9 @@ void InjectionWidget::findProcessByName(const QString &name)
                 int row = m_processTable->rowCount();
                 m_processTable->insertRow(row);
 
-                auto *pidItem    = new QTableWidgetItem(QString::number(pe32.th32ProcessID));
+                auto *pidItem    = new QTableWidgetItem(QString::number(static_cast<qulonglong>(pe32.th32ProcessID)));
                 auto *nameItem   = new QTableWidgetItem(procName);
-                auto *threadItem = new QTableWidgetItem(QString::number(pe32.cntThreads));
+                auto *threadItem = new QTableWidgetItem(QString::number(static_cast<qulonglong>(pe32.cntThreads)));
 
                 pidItem->setTextAlignment(Qt::AlignCenter);
                 threadItem->setTextAlignment(Qt::AlignCenter);
@@ -369,10 +420,15 @@ void InjectionWidget::onInject()
 
     QString pidStr = m_processTable->item(currentRow, 0)->text();
     QString procName = m_processTable->item(currentRow, 1)->text();
-    DWORD pid = pidStr.toULong();
+    bool ok = false;
+    DWORD pid = static_cast<DWORD>(pidStr.toULongLong(&ok));
+    if (!ok || pid == 0) {
+        QMessageBox::warning(this, QStringLiteral("错误"), QStringLiteral("无效的进程 ID！"));
+        return;
+    }
 
 #ifdef Q_OS_WIN
-    // ---- Windows DLL 注入 (远程线程注入) ----
+    // ---- Windows DLL 注入 (远程线程) ----
 
     // 1. 打开目标进程
     HANDLE hProcess = OpenProcess(
@@ -468,7 +524,12 @@ void InjectionWidget::onUnload()
 
     QString pidStr = m_processTable->item(currentRow, 0)->text();
     QString procName = m_processTable->item(currentRow, 1)->text();
-    DWORD pid = pidStr.toULong();
+    bool ok = false;
+    DWORD pid = static_cast<DWORD>(pidStr.toULongLong(&ok));
+    if (!ok || pid == 0) {
+        QMessageBox::warning(this, QStringLiteral("错误"), QStringLiteral("无效的进程 ID！"));
+        return;
+    }
 
 #ifdef Q_OS_WIN
     // 获取 DLL 文件名（不含路径）

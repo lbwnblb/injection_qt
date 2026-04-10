@@ -19,6 +19,8 @@ private slots:
     void onSearchProcess();
     void onInject();
     void onUnload();
+    void onCopyProcessInfo();
+    void onCopyPid();
 
 private:
     void setupUI();
@@ -32,6 +34,8 @@ private:
     // 进程查找
     QLineEdit    *m_processNameEdit;
     QPushButton  *m_searchBtn;
+    QPushButton  *m_copyBtn;
+    QPushButton  *m_copyPidBtn;
     QTableWidget *m_processTable;
 
     // 注入 / 卸载按钮
